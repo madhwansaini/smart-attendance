@@ -1,0 +1,28 @@
+Environments
+
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+Byte-compiled / optimized / DLL files
+
+pycache/
+*.py[cod]
+*$py.class
+
+Mac OS specific
+
+.DS_Store
+
+IDEs
+
+.vscode/
+.idea/
+
+Images/Datasets (Optional: You might want to ignore large dataset folders)
+
+dataset/

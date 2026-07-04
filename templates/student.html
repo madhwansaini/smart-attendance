@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- NEW: Forces mobile sizing and prevents accidental zooming -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Smart Check-In</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    
+    <!-- Custom CSS for the glowing scanner animation -->
+    <style>
+        @keyframes pulse-ring {
+            0% { transform: scale(0.97); box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(99, 102, 241, 0); }
+            100% { transform: scale(0.97); box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+        }
+        .scanner-active {
+            animation: pulse-ring 2s infinite;
+        }
+        /* Makes sure the video feed fills the rounded box perfectly */
+        #reader video {
+            border-radius: 1rem;
+            object-fit: cover;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-white min-h-screen flex flex-col font-sans selection:bg-indigo-500">
+
+    <!-- Top Navbar -->
+    <header class="w-full p-4 flex justify-center items-center bg-slate-800 border-b border-slate-700 shadow-md">
+        <h1 class="text-xl font-bold bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">Smart Attendance</h1>
+    </header>
+
+    <main class="flex-1 flex flex-col items-center justify-center p-4 max-w-md mx-auto w-full">
+        
+        <!-- Location Pill -->
+        <div id="location-status" class="mb-8 flex items-center gap-2 bg-slate-800 border border-slate-600 px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 shadow-lg">
+            <span class="animate-pulse text-indigo-400">📍</span> 
+            <span id="loc-text" class="text-slate-300">Searching GPS...</span>
+        </div>
+
+        <!-- Scanner Container (Perfectly square on all phones) -->
+        <div class="relative w-full aspect-square max-w-[300px] mb-8">
+            <div id="reader" class="w-full h-full rounded-2xl overflow-hidden bg-slate-800 border-2 border-indigo-500/50 shadow-[0_0_20px_rgba(99,102,241,0.3)] scanner-active flex items-center justify-center text-slate-500">
+                Initializing Camera...
+            </div>
+            <!-- Aesthetic overlay border -->
+            <div class="absolute inset-0 border-2 border-indigo-500 rounded-2xl pointer-events-none"></div>
+        </div>
+
+        <!-- Instructions / Status Text -->
+        <div id="status-container" class="text-center w-full px-4">
+            <h2 id="status-title" class="text-2xl font-bold text-white mb-2 transition-colors">Ready to Scan</h2>
+            <p id="status-message" class="text-slate-400 text-sm">Point your camera at the projector's QR code.</p>
+        </div>
+        
+        <!-- Restart button (Hidden by default, appears if scan fails) -->
+        <button id="restart-btn" onclick="startScanner()" class="hidden mt-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-8 rounded-xl shadow-lg transition-all active:scale-95">
+            Scan Again
+        </button>
+    </main>
+
+    <script>
+        let studentLat = null;
+        let studentLng = null;
+        const locStatus = document.getElementById("location-status");
+        const locText = document.getElementById("loc-text");
+        const statusTitle = document.getElementById("status-title");
+        const statusMessage = document.getElementById("status-message");
+        const restartBtn = document.getElementById("restart-btn");
+        const readerDiv = document.getElementById("reader");
+
+        let html5QrCode;
+
+        // 1. Fetch GPS Location automatically in the background
+        function fetchLocation() {
+            if ("geolocation" in navigator) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        studentLat = position.coords.latitude;
+                        studentLng = position.coords.longitude;
+                        locText.innerText = "Location Secured";
+                        locStatus.classList.replace("border-slate-600", "border-emerald-500/50");
+                        locStatus.querySelector('span:first-child').classList.replace("text-indigo-400", "text-emerald-400");
+                        locStatus.querySelector('span:first-child').classList.remove("animate-pulse");
+                    },
+                    (error) => {
+                        locText.innerText = "GPS Disabled - Please Allow";
+                        locStatus.classList.replace("border-slate-600", "border-red-500/50");
+                        locStatus.querySelector('span:first-child').classList.replace("text-indigo-400", "text-red-400");
+                        locStatus.querySelector('span:first-child').classList.remove("animate-pulse");
+                    },
+                    { enableHighAccuracy: true }
+                );
+            } else {
+                locText.innerText = "GPS Not Supported";
+            }
+        }
+
+        // 2. Start the Camera automatically
+        function startScanner() {
+            // Reset UI
+            restartBtn.classList.add("hidden");
+            statusTitle.innerText = "Ready to Scan";
+            statusTitle.className = "text-2xl font-bold text-white mb-2";
+            statusMessage.innerText = "Point your camera at the projector's QR code.";
+            readerDiv.classList.add("scanner-active");
+            readerDiv.innerHTML = ""; // Clear old success messages
+
+            // We use the direct API instead of the Scanner UI to build our own app feel
+            html5QrCode = new Html5Qrcode("reader");
+            const config = { fps: 15, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 };
+
+            // facingMode: "environment" forces the rear camera on smartphones instantly
+            html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess)
+            .catch((err) => {
+                console.error(err);
+                statusTitle.innerText = "Camera Error";
+                statusTitle.classList.replace("text-white", "text-red-400");
+                statusMessage.innerText = "Please allow camera permissions in your browser settings.";
+                readerDiv.classList.remove("scanner-active");
+            });
+        }
+
+        // 3. Handle a successful scan
+        function onScanSuccess(decodedText) {
+            // Check GPS first
+            if (studentLat === null || studentLng === null) {
+                statusTitle.innerText = "Waiting for GPS...";
+                statusTitle.className = "text-2xl font-bold text-amber-400 mb-2";
+                statusMessage.innerText = "Keep pointing at the code, getting your location.";
+                return;
+            }
+
+            // Stop the camera instantly so we don't spam the server with requests
+            html5QrCode.stop().then(() => {
+                readerDiv.classList.remove("scanner-active");
+                
+                statusTitle.innerText = "Verifying...";
+                statusTitle.className = "text-2xl font-bold text-indigo-400 mb-2 animate-pulse";
+                statusMessage.innerText = "Checking token and location securely.";
+
+                // Send the payload to Flask
+                fetch('/mark_attendance', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        student_name: "Madhwan", // Still hardcoded for testing
+                        qr_token: decodedText,
+                        lat: studentLat,
+                        lng: studentLng
+                    })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    statusTitle.classList.remove("animate-pulse");
+                    if (data.status === "success") {
+                        statusTitle.innerText = "✅ Present!";
+                        statusTitle.className = "text-3xl font-bold text-emerald-400 mb-2";
+                        statusMessage.innerText = "You may close this window.";
+                        readerDiv.innerHTML = '<div class="w-full h-full bg-emerald-900/30 flex items-center justify-center text-7xl">🎉</div>';
+                    } else {
+                        statusTitle.innerText = "❌ Verification Failed";
+                        statusTitle.className = "text-2xl font-bold text-red-500 mb-2";
+                        statusMessage.innerText = data.message;
+                        restartBtn.classList.remove("hidden");
+                    }
+                })
+                .catch(err => {
+                    statusTitle.classList.remove("animate-pulse");
+                    statusTitle.innerText = "Network Error";
+                    statusTitle.className = "text-2xl font-bold text-red-500 mb-2";
+                    statusMessage.innerText = "Could not reach the server.";
+                    restartBtn.classList.remove("hidden");
+                });
+            }).catch(err => console.error("Failed to stop scanner", err));
+        }
+
+        // Boot up the GPS and Camera as soon as the page opens
+        window.onload = () => {
+            fetchLocation();
+            startScanner();
+        };
+    </script>
+</body>
+</html>
